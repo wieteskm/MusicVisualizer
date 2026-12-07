@@ -1,5 +1,3 @@
-"""Kołowa wizualizacja (pygame). Odbiera gotowe parametry z analysis.Features."""
-
 import math
 import random
 from dataclasses import dataclass

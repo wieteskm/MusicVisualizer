@@ -1,5 +1,3 @@
-"""Kołowa wizualizacja muzyki. Uruchomienie: python main.py [plik.wav]"""
-
 import sys
 import time
 

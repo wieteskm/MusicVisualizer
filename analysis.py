@@ -1,8 +1,3 @@
-"""Analiza sygnału audio: FFT, pasma, normalizacja, wygładzanie, detekcja uderzeń.
-
-Moduł nie zależy od pygame, dzięki czemu można go testować osobno.
-"""
-
 from dataclasses import dataclass
 
 import numpy as np

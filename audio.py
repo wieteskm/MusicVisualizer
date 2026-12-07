@@ -1,5 +1,3 @@
-"""Wczytywanie plików audio i odtwarzanie (SoundFile + pygame.mixer)."""
-
 from dataclasses import dataclass
 from pathlib import Path
 
