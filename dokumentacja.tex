@@ -1,0 +1,716 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[polish,provide=*]{babel}
+\usepackage{amsmath}
+\usepackage{geometry}
+\usepackage{graphicx}
+
+\geometry{
+    left=2.5cm,
+    right=2.5cm,
+    top=2.5cm,
+    bottom=2.5cm
+}
+
+\setlength{\emergencystretch}{3em}
+
+\newcommand{\miejsceNaZrzut}[3]{
+    \begin{figure}[htbp]
+        \centering
+        \fbox{
+            \begin{minipage}[c][5.5cm][c]{0.88\textwidth}
+                \centering
+                \textbf{Miejsce na zrzut ekranu}\\[0.4cm]
+                #1\\[0.4cm]
+                \small W tym polu można umieścić zrzut ekranu aplikacji.
+            \end{minipage}
+        }
+        \caption{#2}
+        \label{fig:#3}
+    \end{figure}
+}
+
+\title{
+    \textbf{Dokumentacja projektu}\\[0.5cm]
+    Kołowa wizualizacja muzyki na podstawie analizy
+    sygnału audio z wykorzystaniem języka Python
+}
+\author{Maciej Wieteska}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+
+\vspace{1cm}
+
+\begin{center}
+    \textbf{Przedmiot:} Techniki multimedialne\\[0.3cm]
+    \textbf{Kierunek:} Informatyka stosowana
+\end{center}
+
+\newpage
+\tableofcontents
+\newpage
+
+\section{Wstęp}
+
+Celem projektu jest zaprojektowanie oraz wykonanie aplikacji,
+która odtwarza plik audio i na bieżąco tworzy jego kołową wizualizację.
+Program analizuje fragmenty sygnału w pobliżu aktualnej pozycji
+odtwarzania, a wyznaczone parametry wykorzystuje do sterowania ruchem,
+rozmiarem i kolorem elementów graficznych.
+
+Co istotne, wizualizacja nie jest gotowym efektem odtwarzacza. Jej podstawowe
+składniki powstają na podstawie własnej analizy widma częstotliwości w  czasie rzeczywistym, normalizacji wyników oraz logiki reakcji na zmiany energii dźwięku.
+
+W niniejszej dokumentacji opisano rozwiązanie znajdujące się w kodzie
+projektu, obejmujące przekształcenia fizyczno-matematyczne, jego podział na moduły oraz sposób obsługi.
+
+\section{Wykorzystane narzędzia}
+
+Aplikacja została napisana w języku Python. Do realizacji jej
+poszczególnych zadań wykorzystano następujące biblioteki:
+
+\begin{itemize}
+    \item \textbf{NumPy} -- operacje na próbkach sygnału, obliczenia
+    numeryczne i szybka transformata Fouriera,
+    \item \textbf{SoundFile} -- odczyt danych audio z pliku,
+    \item \textbf{Pygame} -- okno aplikacji, odtwarzanie dźwięku,
+    obsługa zdarzeń i rysowanie wizualizacji.
+\end{itemize}
+
+Lista wymaganych bibliotek znajduje się w pliku
+\texttt{requirements.txt}. Okno wyboru pliku przez użytkownika jest obsługiwane przez
+moduł \texttt{tkinter} dostępny w standardowej instalacji Pythona.
+
+\section{Podział programu}
+
+Logika aplikacji została rozdzielona na moduły. Dzięki temu wczytywanie
+i odtwarzanie dźwięku nie jest połączone bezpośrednio z obliczeniami
+widma ani z rysowaniem obrazu.
+
+\begin{itemize}
+    \item \texttt{main.py} -- inicjuje aplikację, odbiera zdarzenia
+    klawiatury i myszy, pobiera aktualną pozycję utworu oraz łączy
+    analizę z renderowaniem kolejnych klatek,
+    \item \texttt{audio.py} -- wczytuje plik, sprowadza kanały do sygnału
+    mono oraz udostępnia funkcje odtwarzania, pauzy, ponownego
+    rozpoczęcia i przewijania,
+    \item \texttt{analysis.py} -- oblicza widmo, poziomy energii pasm,
+    wartości słupków, ich normalizację i wygładzanie, a także wykrywa
+    uderzenia i szacuje tempo,
+    \item \texttt{visualizer.py} -- przekształca przygotowane parametry
+    na okręgi, słupki, promienie, cząsteczki i rozbłyski.
+\end{itemize}
+
+Moduł analizy nie zależy od Pygame, co pozwala rozpatrywać obliczenia
+sygnału oddzielnie od warstwy graficznej.
+
+\section{Przygotowanie i uruchomienie}
+
+Po zainstalowaniu Pythona należy otworzyć terminal w katalogu projektu
+i zainstalować biblioteki wymienione w pliku wymagań:
+
+\begin{verbatim}
+pip install -r requirements.txt
+\end{verbatim}
+
+Aplikację można uruchomić bez podawania ścieżki do pliku. W takim
+przypadku po uruchomieniu pojawi się okno wyboru utworu:
+
+\begin{verbatim}
+python main.py
+\end{verbatim}
+
+Można również przekazać plik jako argument:
+
+\begin{verbatim}
+python main.py sciezka\do\utworu.wav
+\end{verbatim}
+
+Interfejs udostępnia wybór plików WAV i MP3. Plik można wybrać z okna dialogowego
+lub przeciągnąć bezpośrednio do okna aplikacji.
+
+\section{Wczytywanie i odtwarzanie dźwięku}
+
+Po wczytaniu pliku SoundFile zwraca próbki w postaci tablicy
+numerycznej. Jeżeli nagranie ma więcej niż jeden kanał, wartości
+kanałów są uśredniane, tworząc sygnał mono. W pamięci przechowywana
+jest również częstotliwość próbkowania, na podstawie której wyznaczany
+jest czas trwania utworu.
+
+Odtwarzanie realizuje mikser Pygame. Pozycja odtwarzania jest
+wykorzystywana przez analizator do pobrania odpowiedniego fragmentu
+sygnału. Suwak na dole okna pokazuje postęp utworu i pozwala zmienić
+pozycję odtwarzania. Jeżeli format nie obsługuje rozpoczęcia od
+wybranego miejsca, program rozpoczyna utwór od początku.
+
+\section{Analiza sygnału}
+
+\subsection{Widmo częstotliwości}
+
+Wczytany sygnał wielokanałowy jest sprowadzany do mono przez
+uśrednienie próbek z kanałów:
+
+\begin{equation}
+    x[n] = \frac{1}{C}\sum_{c=1}^{C}x_c[n],
+\end{equation}
+
+gdzie \(C\) oznacza liczbę kanałów. Dla każdej klatki analizator
+pobiera \(N=2048\) próbek z okolicy bieżącej pozycji odtwarzania.
+Jeżeli próbki wychodzą poza zakres pliku, w ramce umieszczane są zera.
+Przed transformacją każda próbka jest mnożona przez okno Hanninga:
+
+\begin{equation}
+    w[n] = \frac{1}{2}\left(1-\cos\left(\frac{2\pi n}{N-1}\right)\right),
+    \qquad 0 \leq n < N.
+\end{equation}
+
+Okno ogranicza wpływ nieciągłości na końcach analizowanego fragmentu.
+Następnie obliczana jest rzeczywista szybka transformata Fouriera
+(FFT):
+
+\begin{equation}
+    X[k] = \sum_{n=0}^{N-1} x_t[n]\,w[n]\,
+    e^{-j2\pi kn/N},
+    \qquad 0 \leq k \leq \frac{N}{2},
+\end{equation}
+
+gdzie \(x_t[n]\) oznacza próbkę ramki w chwili \(t\). Częstotliwość
+przypisana do indeksu \(k\) wynosi \(f_k=k f_s/N\), a odstęp pomiędzy
+prążkami widma to \(\Delta f=f_s/N\), gdzie \(f_s\) jest częstotliwością
+próbkowania pliku. Moduł widma w programie jest skalowany jako
+\(M[k]=\frac{4}{N}|X[k]|\), a następnie wyznaczana jest moc
+\(P[k]=M[k]^2\).
+
+\subsection{Pasma i słupki widma}
+
+Zakres częstotliwości jest dzielony na pasma niskie, średnie i wysokie.
+Dla każdego pasma wyznaczany jest pierwiastek ze średniej mocy prążków
+należących do tego pasma:
+
+\begin{equation}
+    E_b = \sqrt{\frac{1}{|K_b|}\sum_{k\in K_b}P[k]},
+\end{equation}
+
+gdzie \(K_b\) jest zbiorem indeksów FFT w paśmie \(b\). Granice
+pasma wysokiego są ograniczane do częstotliwości Nyquista
+\(f_s/2\). Stosowane zakresy wynoszą:
+
+\begin{itemize}
+    \item \textbf{niskie częstotliwości:} 20--250 Hz,
+    \item \textbf{średnie częstotliwości:} 250--4000 Hz,
+    \item \textbf{wysokie częstotliwości:} 4000--16000 Hz,
+    z ograniczeniem do częstotliwości Nyquista danego pliku.
+\end{itemize}
+
+Niezależnie od trzech pasm obliczane są wartości dla 64 słupków
+widma.
+Granice ich przedziałów są rozmieszczone logarytmicznie:
+
+\begin{equation}
+    e_j = f_{\min}\left(\frac{f_{\max}}{f_{\min}}\right)^{j/B},
+    \qquad j=0,\ldots,B,
+\end{equation}
+
+gdzie \(B=64\), \(f_{\min}=40\text{ Hz}\), a
+\(f_{\max}=\min(16000\text{ Hz}, f_s/2)\). Środek każdego przedziału
+jest średnią geometryczną jego granic, \(c_j=\sqrt{e_j e_{j+1}}\).
+Wartość słupka jest średnią modułów widma z przypisanych prążków,
+pomnożoną przez korektę wyrównującą górną część widma:
+
+\begin{equation}
+    a_j =
+    \left(\frac{c_j}{500\text{ Hz}}\right)^{0.4}
+    \frac{1}{|K_j|}\sum_{k\in K_j}M[k].
+\end{equation}
+
+Zastosowanie rozkładu logarytmicznego daje węższe przedziały dla
+niskich częstotliwości i szersze dla wysokich.
+
+\subsection{Normalizacja i wygładzanie}
+
+Wartości energii i słupków są najpierw poddawane kompresji pierwiastkowej.
+Dla pasma \(b\) wartość \(u_b=\sqrt{E_b}\) jest porównywana z
+zapamiętanym szczytem \(p_b\), który opada wykładniczo z czasem
+charakterystycznym \(\tau_p=4\text{ s}\), lecz nie spada poniżej
+\(p_{\min}=0.02\):
+
+\begin{align}
+    p_b(t) &=
+    \max\left(u_b(t),\,p_b(t-\Delta t)e^{-\Delta t/\tau_p},\,p_{\min}\right),\\
+    z_b(t) &=
+    \left[
+        \operatorname{clip}\left(
+            \frac{s\,u_b(t)}{p_b(t)},\,0,\,1
+        \right)
+    \right]^{1.3},
+\end{align}
+
+gdzie \(s\) oznacza czułość ustawioną przez użytkownika, a
+\(\operatorname{clip}\) ogranicza wartość do wskazanego przedziału.
+Analogicznie normalizowane są słupki, z tą różnicą, że korzystają
+ze wspólnego szczytu wyznaczanego jako maksimum wszystkich słupków.
+Potęgowanie z wykładnikiem 1.3 zwiększa kontrast pomiędzy cichymi
+a głośnymi fragmentami.
+
+Wyniki są wygładzane filtrem o wykładniczej odpowiedzi. Współczynnik
+jest dobierany osobno dla narastania i opadania:
+
+\begin{align}
+    \alpha &= 1-e^{-\Delta t/\tau},\\
+    y_t &= y_{t-1}+\alpha(z_t-y_{t-1}),\\
+    \tau &=
+    \begin{cases}
+        0.005\text{ s}, & z_t>y_{t-1},\\
+        \max(\text{wygaszanie},\,0.001\text{ s}), & z_t\leq y_{t-1}.
+    \end{cases}
+\end{align}
+
+Szybkie narastanie pozwala reagować na krótkie dźwięki, a regulowane
+przez użytkownika opadanie zapobiega gwałtownemu zanikaniu elementów.
+Końcowa energia używana m.in. do sterowania ruchem jest średnią
+trzech wygładzonych pasm:
+\(E=(y_{\mathrm{low}}+y_{\mathrm{mid}}+y_{\mathrm{high}})/3\).
+
+\subsection{Uderzenia i tempo}
+
+Detektor porównuje znormalizowaną energię niskiego pasma \(z_l(t)\)
+z jej wygładzoną średnią kroczącą \(m(t)\). Różnica określa siłę
+narastania:
+
+\begin{align}
+    o_t &= z_l(t)-m_{t-1},\\
+    m_t &= m_{t-1}+
+    \left(z_l(t)-m_{t-1}\right)
+    \left(1-e^{-\Delta t/0.4\text{ s}}\right).
+\end{align}
+
+Uderzenie jest rejestrowane, gdy \(o_t>0.2\), \(z_l(t)>0.3\)
+i upłynął czas blokady 0.18 s od poprzedniego zdarzenia. Wartość
+reakcji wynosi \(\min(1,\,0.5+o_t)\). Dzięki temu pojedynczy nagły
+wzrost basu nie powoduje serii zdarzeń w kolejnych klatkach.
+
+Tempo jest szacowane z odstępów \(d_i\) pomiędzy wykrytymi
+uderzeniami. Uwzględniane są odstępy od 0.25 do 2 s; po zebraniu
+co najmniej trzech takich odstępów obliczana jest mediana maksymalnie
+12 ostatnich wartości:
+
+\begin{equation}
+    \mathrm{BPM} =
+    \frac{60}{\operatorname{median}(d_i)}.
+\end{equation}
+
+Wynik jest podwajany lub dzielony przez dwa, aż znajdzie się
+w zakresie 70--180 BPM. Jeśli przez ponad 4 s nie zostanie wykryte
+uderzenie, historia i wynik tempa są zerowane.
+
+\section{Opóźnienie przetwarzania}
+
+Ograniczenie opóźnienia wynika przede wszystkim z tego, że w każdej
+klatce analizowany jest krótki fragment sygnału, a nie cały utwór.
+Biblioteka SoundFile wczytuje dane audio na początku do tablicy
+NumPy. W czasie odtwarzania analizator pobiera z tej tablicy tylko
+2048 próbek z okolicy bieżącej pozycji utworu. Nie ma więc potrzeby
+ponownego odczytywania pliku ani obliczania transformaty dla całego
+nagrania.
+
+NumPy wykonuje rzeczywistą FFT oraz operacje na tablicach, takie jak
+wyznaczanie modułu widma, mocy i średnich w pasmach częstotliwości.
+W każdej klatce obliczana jest jedna transformata 2048-punktowa,
+a następnie parametry trzech pasm i 64 słupków. Złożoność samej
+transformaty FFT wynosi \(O(N\log N)\), dlatego ograniczenie jej
+długości do niewielkiej ramki zmniejsza koszt obliczeń. Do odtwarzania
+wykorzystywany jest mikser Pygame, natomiast pętla aplikacji pobiera
+bieżącą pozycję utworu, analizuje ramkę i aktualizuje grafikę.
+
+Pętla działa bez programowego limitu FPS. Aktualnie zmierzona
+częstotliwość generowania klatek jest dostępna po włączeniu
+diagnostyki klawiszem D. Licznik korzysta z
+\texttt{Clock.get\_fps()}, czyli średniej z ostatnich dziesięciu
+wywołań \texttt{Clock.tick()}, a nie ze zdefiniowanego limitu.
+Początkowo, przed zebraniem próbek, wskazanie może wynosić zero.
+Odstęp czasu używany w animacji jest mierzony zegarem
+\texttt{time.perf\_counter()}, dzięki czemu zachowuje dokładność
+także dla klatek krótszych niż milisekunda. Brak limitu nie gwarantuje
+konkretnej wydajności i może zwiększać wykorzystanie procesora;
+liczba widocznych aktualizacji zależy również od wyświetlacza.
+Przy częstotliwości
+próbkowania \(f_s\) czasowy zakres analizowanej ramki wynosi:
+
+\begin{equation}
+    T_N = \frac{N}{f_s}.
+\end{equation}
+
+Dla \(N=2048\) i \(f_s=44100\text{ Hz}\) jest to około 46.4 ms.
+Ramka jest wyśrodkowana względem pozycji odtwarzania, więc obejmuje
+próbki z obu stron tej pozycji. Nie oznacza to konieczności
+oczekiwania przez ten czas: cały plik znajduje się już w pamięci,
+a analizator może odczytać także próbki z dalszej części utworu.
+
+Wygładzanie również wpływa na odbiór reakcji wizualizacji, ale nie
+zwiększa kosztu FFT. Stała narastania wynosi 5 ms, a czas opadania
+jest regulowany przez użytkownika (domyślnie 0.10 s). Opadanie
+utrzymuje elementy obrazu po cichszym fragmencie i jest zamierzonym
+efektem animacji, a nie czasem potrzebnym na wczytanie lub analizę
+danych.
+
+Dodatkowo użytkownik może korygować synchronizację obrazu z dźwiękiem.
+Analizowana pozycja jest wyznaczana jako:
+
+\begin{equation}
+    t_{\mathrm{analizy}} =
+    \operatorname{clip}\left(t_{\mathrm{odtwarzania}}+
+    \frac{\delta_{\mathrm{ms}}}{1000},\,0,\,T_{\mathrm{utworu}}\right).
+\end{equation}
+
+Domyślne przesunięcie wynosi zero. Klawisz K zwiększa je o 5 ms,
+przez co obraz reaguje wcześniej; J zmniejsza je o 5 ms, opóźniając
+obraz. Klawisz L zeruje korektę. Zmiana dotyczy tylko analizy, a nie
+pozycji odtwarzania ani suwaka. Korektę należy dobrać do urządzenia,
+najlepiej na nagraniu z wyraźnymi, krótkimi uderzeniami. Ustawienia
+obowiązują w bieżącym uruchomieniu programu.
+
+Klawisz D włącza dodatkową diagnostykę: rzeczywiste FPS, odstęp między
+klatkami, czas analizy wraz z przetwarzaniem cech oraz czas rysowania
+poprzedniej klatki wraz z aktualizacją okna. Pomiar rysowania nie
+obejmuje analizy sygnału ani obsługi zdarzeń. Wskazania pozwalają
+odróżnić koszt obliczeń od zbyt wolnego renderowania; nie mierzą
+jednak opóźnienia pomiędzy słyszalnym dźwiękiem a obrazem na monitorze.
+
+Opisane rozwiązanie ogranicza pracę wykonywaną w każdej klatce,
+ale nie stanowi gwarancji konkretnego opóźnienia na każdym komputerze.
+Rzeczywista płynność zależy m.in. od wydajności urządzenia oraz
+buforowania dźwięku przez system i mikser Pygame.
+
+\section{Generowanie wizualizacji}
+
+Wizualizacja jest rysowana w centralnej części okna. Jej rozmiar
+zależy od krótszego wymiaru okna, a użytkownik może dodatkowo zmieniać
+skalę. Poszczególne elementy obrazu odpowiadają konkretnym cechom
+sygnału:
+
+\begin{equation}
+    U = \frac{\min(W,H)}{2}s,
+\end{equation}
+
+gdzie \(W,H\) są wymiarami okna, a \(s\) jest ustawioną skalą.
+Promień centralnego okręgu, promień pierścienia pasma średniego
+i początkowa długość słupków są wyznaczane następująco:
+
+\begin{align}
+    r_0 &= 0.18U\left(1+0.7y_{\mathrm{low}}+0.2F\right),\\
+    r_{\mathrm{mid}} &= 1.2r_0+0.02U,\\
+    r_{\mathrm{inner}} &= r_{\mathrm{mid}}+0.08U,\\
+    L_{\max} &= 0.6U,\\
+    L_j &= 2+y_jL_{\max},
+\end{align}
+
+gdzie \(F\) jest siłą aktywnego rozbłysku, a \(y_j\) to wygładzona
+wartość \(j\)-tego słupka. Kąt położenia kolejnego słupka zależy
+wyłącznie od jego indeksu i nie zmienia się w czasie.
+
+\begin{equation}
+    \theta_p =
+    \frac{2\pi(p+0.5)}{128}+\frac{\pi}{2}.
+\end{equation}
+
+Współrzędne początku słupka wyznaczane są z funkcji
+trygonometrycznych: \(x=c_x+r_{\mathrm{inner}}\cos\theta_p\) oraz
+\(y=c_y+r_{\mathrm{inner}}\sin\theta_p\). Jego koniec leży w
+odległości \(L_j\) dalej na tym samym promieniu.
+
+Promienie wysokich częstotliwości są rysowane, gdy
+\(y_{\mathrm{high}}>0.05\), a ich długość wynosi
+\(U(0.03+0.22y_{\mathrm{high}}q)\), gdzie \(q\) jest zmiennym
+w czasie współczynnikiem migotania.
+
+Cząsteczki są rozmieszczane losowo na okręgu o promieniu
+\(r_{\mathrm{inner}}+L_{\max}/2\). Ich kierunek \(\alpha\) jest losowany
+z przedziału \([0,2\pi)\), a prędkość początkowa zależy od skali okna,
+energii i losowego współczynnika \(q\in[0.3,1]\):
+
+\begin{align}
+    v &= Uq(0.6+E),\\
+    v_x &= v\cos\alpha,\qquad v_y=v\sin\alpha,\\
+    x_{t+\Delta t} &= x_t+v_x\Delta t,\qquad
+    y_{t+\Delta t}=y_t+v_y\Delta t.
+\end{align}
+
+Życie cząsteczki jest losowane z przedziału 0.4--1.0 s i zmniejszane
+o \(\Delta t\) w każdej klatce. Przy uderzeniu emitowanych jest
+25 cząsteczek; dodatkowa emisja zależy od energii wysokiego pasma.
+Prawdopodobieństwo dodatkowej emisji w klatce wynosi
+\(\min(1,\,60\Delta t\,y_{\mathrm{high}})\), co ogranicza wzrost jej
+częstotliwości przy wzroście liczby klatek na sekundę.
+Rozszerzający się pierścień ma wiek \(a\), a jego promień i jasność
+są określone zależnościami:
+
+\begin{align}
+    r_{\mathrm{ring}} &=
+    r_{\mathrm{inner}}+0.3L_{\max}+\frac{a}{0.6\text{ s}}\,0.6U,\\
+    b_{\mathrm{ring}} &= 1-\frac{a}{0.6\text{ s}}.
+\end{align}
+
+Pierścień jest rysowany przez 0.6 s, w trakcie których jego jasność
+maleje do zera.
+
+\begin{itemize}
+    \item \textbf{Centralny okrąg} pulsuje wraz z energią niskich
+    częstotliwości. Jego wypełnienie i obrys zmieniają jasność,
+    \item \textbf{Pierścień wokół okręgu} reaguje na pasmo średnie,
+    \item \textbf{Radialne słupki} przedstawiają wartości 64 pasm
+    widma. Są rysowane lustrzanie, co daje 128 elementów wokół środka,
+    \item \textbf{Promienie} zmieniają długość i jasność zależnie
+    od energii wysokich częstotliwości,
+    \item \textbf{Cząsteczki} są emitowane przy wykryciu uderzenia
+    oraz, z mniejszą intensywnością, przy wysokiej energii pasma
+    wysokiego,
+    \item \textbf{Rozbłyski} mają postać rozszerzających się pierścieni
+    pojawiających się po wykryciu nagłego wzrostu basu.
+\end{itemize}
+
+Kolory elementów są interpolowane pomiędzy barwami wybranej palety.
+W aplikacji dostępne są palety Tęcza, Ogień, Ocean i Neon. Ruch
+elementów oraz jasność zależą także od ogólnej energii sygnału,
+a rozbłyskom może towarzyszyć niewielkie drganie obrazu.
+Dla parametru koloru \(t\in[0,1]\) i palety zawierającej \(L\) barw
+program wyznacza pozycję \(q=t(L-1)\) pomiędzy sąsiednimi kolorami.
+Jeżeli \(\lambda=q-\lfloor q\rfloor\), kolor wynikowy jest ich
+interpolacją liniową, przemnożoną przez jasność \(b\):
+
+\begin{equation}
+    \mathbf{C}(t,b)
+    = b\left[(1-\lambda)\mathbf{C}_i+
+    \lambda\mathbf{C}_{i+1}\right],
+    \qquad i=\lfloor q\rfloor.
+\end{equation}
+
+\section{Najważniejsze fragmenty kodu -- listingi}
+
+Poniższe listingi przedstawiają kluczowe etapy działania programu:
+analizę bieżącej ramki dźwięku, przygotowanie cech sterujących
+wizualizacją oraz przełożenie słupków widma na elementy rysowane
+w układzie kołowym.
+
+\subsection{Analiza ramki i widmo}
+
+Analizator pobiera próbki z otoczenia aktualnej pozycji utworu.
+Brakujące próbki na początku lub końcu pliku są uzupełniane zerami.
+Następnie obliczana jest FFT, energia pasm oraz wartości słupków
+widma:
+
+\noindent\textbf{Listing 1. Wyznaczanie cech widma z ramki audio}
+\begin{verbatim}
+n = self.fft_size
+start = int(position * self.sample_rate) - n // 2
+frame = np.zeros(n, dtype=np.float32)
+a, b = max(start, 0), min(start + n, len(samples))
+if b > a:
+    frame[a - start:b - start] = samples[a:b]
+
+mag = np.abs(np.fft.rfft(frame * self.window)) * (4.0 / n)
+power = mag * mag
+band = {
+    name: float(np.sqrt(power[s].mean()))
+    for name, s in self.band_slices.items()
+}
+bars = np.array([
+    mag[lo:hi].mean()
+    for lo, hi in zip(self.bar_lo, self.bar_hi)
+])
+return RawFeatures(
+    band["low"], band["mid"], band["high"], bars * self.tilt
+)
+\end{verbatim}
+
+\subsection{Normalizacja i detekcja uderzeń}
+
+Wartości widma są przeliczane na zakres użyteczny dla animacji.
+Szczyt sygnału opada stopniowo, co zapewnia automatyczne
+dostosowanie wzmocnienia. Osobno wykrywane są nagłe wzrosty energii
+basu, które później uruchamiają efekty wizualne:
+
+\noindent\textbf{Listing 2. Normalizacja cech i wykrywanie uderzenia}
+\begin{verbatim}
+fall = np.exp(-dt / PEAK_FALL_TAU)
+values = np.sqrt([raw.low, raw.mid, raw.high])
+self.peaks = np.maximum(
+    np.maximum(values, self.peaks * fall), PEAK_FLOOR
+)
+norm = np.clip(
+    values / self.peaks * sensitivity, 0.0, 1.0
+) ** EXPANSION
+
+bar_values = np.sqrt(raw.bars)
+self.bar_peak = max(
+    float(bar_values.max()), self.bar_peak * fall, PEAK_FLOOR
+)
+bar_norm = np.clip(
+    bar_values / self.bar_peak * sensitivity, 0.0, 1.0
+) ** EXPANSION
+self.smooth = self._smooth(self.smooth, norm, dt, decay)
+self.smooth_bars = self._smooth(
+    self.smooth_bars, bar_norm, dt, decay
+)
+
+low_now = float(norm[0])
+onset = low_now - self.low_avg
+self.low_avg += (low_now - self.low_avg) * (1.0 - np.exp(-dt / 0.4))
+self.cooldown -= dt
+self.time += dt
+beat = 0.0
+if onset > 0.2 and low_now > 0.3 and self.cooldown <= 0.0:
+    beat = float(min(1.0, 0.5 + onset))
+    self.cooldown = 0.18
+    self.beat_times.append(self.time)
+    del self.beat_times[:-24]
+    self._update_bpm()
+\end{verbatim}
+
+\subsection{Synchronizacja analizy z odtwarzaniem}
+
+W każdej klatce analizowana jest pozycja odpowiadająca odtwarzanemu
+fragmentowi, z uwzględnieniem korekty synchronizacji. Obliczone cechy
+są wygładzane, a następnie przekazywane do funkcji rysującej:
+
+\noindent\textbf{Listing 3. Przepływ danych w pętli klatek}
+\begin{verbatim}
+if analyzer is not None and player.track is not None:
+    analysis_position = min(
+        max(player.position() + settings.sync_offset_ms / 1000.0, 0.0),
+        player.track.duration,
+    )
+    raw = analyzer.analyze(player.track.samples, analysis_position)
+else:
+    raw = RawFeatures(0.0, 0.0, 0.0, np.zeros(BAR_COUNT))
+
+features = processor.process(
+    raw, dt, settings.sensitivity, settings.decay
+)
+visualizer.draw(
+    screen, features, settings, time.perf_counter() - start, dt
+)
+\end{verbatim}
+
+\subsection{Rysowanie radialnych słupków}
+
+Każda z 64 wartości widma jest wykorzystywana dwukrotnie, dzięki
+czemu powstaje 128 lustrzanych słupków. Kąt określa ich położenie
+wokół środka, a wartość cechy wpływa na długość i kolor:
+
+\noindent\textbf{Listing 4. Lustrzane rozmieszczenie słupków widma}
+\begin{verbatim}
+inner = mid_r + unit * 0.08
+max_len = unit * 0.6
+total = BAR_COUNT * 2
+thickness = max(2, int(2 * math.pi * inner / total * 0.6))
+for p in range(total):
+    i = p if p < BAR_COUNT else total - 1 - p
+    v = float(f.bars[i])
+    ang = 2 * math.pi * (p + 0.5) / total + math.pi / 2
+    cs, sn = math.cos(ang), math.sin(ang)
+    length = 2 + v * max_len
+    color = palette_color(
+        name, i / (BAR_COUNT - 1), 0.3 + 0.7 * v * (0.5 + 0.5 * f.energy)
+    )
+    pygame.draw.line(
+        surf, color,
+        (cx + cs * inner, cy + sn * inner),
+        (cx + cs * (inner + length), cy + sn * (inner + length)),
+        thickness,
+    )
+\end{verbatim}
+
+\section{Obsługa aplikacji}
+
+Najważniejsze skróty klawiaturowe i działania użytkownika:
+
+\begin{itemize}
+    \item \textbf{O} -- otwarcie okna wyboru pliku audio,
+    \item \textbf{przeciągnięcie pliku do okna} -- wczytanie pliku,
+    \item \textbf{Spacja} -- wstrzymanie lub wznowienie odtwarzania,
+    \item \textbf{R} -- rozpoczęcie utworu od początku,
+    \item \textbf{H} -- ukrycie lub ponowne wyświetlenie podpowiedzi,
+    \item \textbf{strzałka w górę / w dół} -- zwiększenie lub
+    zmniejszenie czułości wizualizacji,
+    \item \textbf{strzałka w prawo / w lewo} -- wydłużenie lub
+    skrócenie czasu wygaszania,
+    \item \textbf{+ / -} -- zmiana skali wizualizacji,
+    \item \textbf{C} -- przełączenie palety kolorów,
+    \item \textbf{J / K} -- opóźnienie lub przyspieszenie wizualizacji
+    względem dźwięku o 5 ms,
+    \item \textbf{L} -- wyzerowanie korekty synchronizacji,
+    \item \textbf{D} -- włączenie lub ukrycie diagnostyki wydajności,
+    \item \textbf{przeciągnięcie suwaka} -- przewinięcie utworu,
+    \item \textbf{Esc} -- zamknięcie aplikacji.
+\end{itemize}
+
+Domyślny interfejs ogranicza się do wizualizacji, BPM w prawym
+górnym rogu, krótkiego wiersza podstawowych skrótów i cienkiego suwaka
+postępu na dole okna. Przed wyznaczeniem tempa widoczny jest napis
+\texttt{BPM: --}. Pełna lista skrótów jest domyślnie ukryta
+i rozwijana klawiszem H. Nazwa pliku, tekstowy licznik czasu i opis
+stanu odtwarzania nie zasłaniają wizualizacji.
+
+Wartości czułości, wygaszania, skali, palety i korekty synchronizacji
+są widoczne wyłącznie w diagnostyce włączanej klawiszem D, razem
+z rzeczywistym FPS i czasami przetwarzania. Błędy wczytywania pliku
+są wyświetlane niezależnie od widoczności pomocy i diagnostyki.
+
+\section{Ograniczenia rozwiązania}
+
+Analiza obejmuje energię wybranych pasm i widmo częstotliwości,
+ale nie rozpoznaje instrumentów ani struktury utworu. Wykrywanie
+uderzeń opiera się na zmianach energii basu, dlatego prezentowana
+wartość BPM jest szacunkiem, a nie wynikiem specjalistycznej analizy
+rytmu. Dostępność formatów audio zależy od możliwości biblioteki
+SoundFile i środowiska, w którym uruchomiono program. Z tego względu zdecydowalem się na uwzględnienie tylko plików w formacie .wav oraz .mp3
+
+
+\section{Podsumowanie}
+
+Opracowana aplikacja łączy odtwarzanie dźwięku, analizę jego widma
+i generowanie grafiki w czasie działania programu. Rozdzielenie tych
+zadań na osobne moduły ułatwia rozwijanie i testowanie części
+odpowiedzialnych za audio, analizę oraz renderowanie.
+
+Kołowy układ pozwala jednocześnie przedstawić kilka właściwości
+sygnału. Bas steruje centralnym okręgiem i zdarzeniami rytmicznymi,
+pasmo średnie wpływa na pierścień, a wartości widma oraz wysokie
+częstotliwości kształtują elementy rozmieszczone na zewnątrz.
+Użytkownik może zmieniać dynamikę, rozmiar i kolor obrazu bez
+przerywania działania aplikacji.
+
+\section{Zrzuty ekranu}
+
+Poniższe pola pozostawiono na zrzuty ekranu prezentujące sposób działania programu
+
+\begin{figure}[!h]
+    \centering
+    \includegraphics[width=1.0\linewidth]{image.png}
+    \caption{Widok początkowy aplikacji}
+    \label{fig:placeholder}
+\end{figure}
+
+\begin{figure}[!h]
+    \centering
+    \includegraphics[width=1\linewidth]{image2.png}
+    \caption{Wizualizacja podczas odtwarzania}{Kołowa wizualizacja
+reagująca na odtwarzany sygnał audio}
+    \label{fig:placeholder}
+\end{figure}
+
+\begin{figure}[!h]
+    \centering
+    \includegraphics[width=1\linewidth]{image3.png}
+    \caption{BPM, podstawowe skróty sterowania
+i suwak postępu z uwzględnionymi skrótami klawiszowymi}
+    \label{fig:placeholder}
+\end{figure}
+
+\end{document}
